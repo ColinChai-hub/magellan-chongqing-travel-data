@@ -156,7 +156,8 @@ def verify_page(url):
             raise AssertionError("P0 visa-policy content regressed")
     if path == "/partner/" and ('id="magellan-p1-enquiry"' not in source or "wa.me/" not in source):
         raise AssertionError("P1 partnership enquiry regressed")
-    return {"url": url, "images": len(images), "heroes": sum("bg" in x.get("class", "").split() for x in images)}
+    return {"url": url, "images": len(images),
+            "heroes": sum(x.get("fetchpriority") == "high" and x.get("loading") == "eager" for x in images)}
 
 
 def main():
@@ -181,9 +182,11 @@ def main():
     print(f"P2 audit: {len(found)}/{len(urls)} URLs OK; {count_imgs} image tags, "
           f"{count_heroes} hero images; {len(ERRORS)} failures")
     if WARNINGS:
-        count = sum(n for path, n in WARNINGS if isinstance(n, int))
+        image_warnings = [w for w in WARNINGS if isinstance(w, tuple)
+                          and len(w) == 2 and isinstance(w[1], int)]
+        count = sum(amount for _, amount in image_warnings)
         print(f"NOTICE: Design A images without explicit width/height: "
-              f"{count} instances across {sum(1 for path,n in WARNINGS if isinstance(n,int))} pages.")
+              f"{count} instances across {len(image_warnings)} pages.")
         print("NOTICE: Verify CSS aspect-ratio/layout reservation and measured CLS "
               "before classifying these as layout shifts.")
         for item in WARNINGS[:8]:
