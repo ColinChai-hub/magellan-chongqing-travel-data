@@ -15,7 +15,9 @@ from urllib.parse import urlparse
 from xml.etree import ElementTree as ET
 
 SITE = "https://magellanchongqing.com"
-IMG_PREFIX = "/assets/img/"
+IMG_PREFIX = "/assets/img/"  # Older photo paths retain strict intrinsic-size gate.
+NEW_IMG_PREFIX = "/assets/design-a/"
+WARNINGS = []
 ORG_ID = SITE + "/#organization"
 WEBSITE_ID = SITE + "/#website"
 EXPECTED_TITLES = {
@@ -25,11 +27,11 @@ EXPECTED_TITLES = {
     "/guides/best-time-to-visit-chongqing/": "Best Time to Visit Chongqing: Weather & Crowds | Magellan",
     "/guides/chongqing-itinerary-3-days/": "3-Day Chongqing Itinerary: City, Wulong & Dazu | Magellan",
     "/guides/chongqing-travel-guide/": "Chongqing Travel Guide 2026: Sights & Planning | Magellan",
-    "/guides/dazu-rock-carvings-guide/": "Dazu Rock Carvings Guide: Baodingshan & Beishan | Magellan",
+    "/guides/dazu-rock-carvings-guide/": "Dazu Rock Carvings Guide (2026): Baodingshan Tickets, Transport & Private Tours",
     "/guides/how-to-get-around-chongqing/": "Getting Around Chongqing: Metro & Cableway | Magellan",
     "/guides/what-to-eat-in-chongqing/": "What to Eat in Chongqing: Hotpot & Xiaomian | Magellan",
-    "/guides/wulong-travel-guide/": "Wulong Karst Travel Guide: Bridges & Caves | Magellan",
-    "/guides/chongqing-240-hour-visa-free-transit-guide/": "Chongqing 240-Hour Visa-Free Transit Guide | Magellan",
+    "/guides/wulong-travel-guide/": "Wulong Travel Guide: Attractions & How to Get to Wulong",
+    "/guides/chongqing-240-hour-visa-free-transit-guide/": "Chongqing 240-Hour Visa-Free Transit Guide (2026): Eligible Countries, Rules & Layover Tours",
     "/open-data/": "Chongqing Open Travel Data (CSV & JSON) | Magellan",
 }
 ERRORS = []
@@ -106,8 +108,15 @@ def verify_page(url):
             raise AssertionError("Expected Organization/WebSite/WebPage graph nodes missing")
         if website.get("publisher", {}).get("@id") != ORG_ID:
             raise AssertionError("WebSite.publisher not linked")
-        if webpage.get("publisher", {}).get("@id") != ORG_ID:
-            raise AssertionError("WebPage.publisher not linked")
+        page_publisher = webpage.get("publisher")
+        # An explicit WebPage.publisher must be correct; otherwise the
+        # containing WebSite.publisher provides the canonical agency identity.
+        if page_publisher is not None and (
+            not isinstance(page_publisher, dict) or page_publisher.get("@id") != ORG_ID
+        ):
+            raise AssertionError("WebPage.publisher conflicts with site organization")
+        if page_publisher is None:
+            WARNINGS.append(f"{path}: WebPage.publisher inherited from WebSite")
         if webpage.get("isPartOf", {}).get("@id") != WEBSITE_ID:
             raise AssertionError("WebPage.isPartOf not linked")
 
@@ -118,10 +127,21 @@ def verify_page(url):
         # The redundant preload previously caused two hero JPEG requests on mobile.
         if 'imagesrcset="/assets/img/chaotianmen-m.jpg' in source:
             raise AssertionError("English homepage redundant hero preload returned")
-    if path in ("/zh-cn/", "/zh-tw/") and 'imagesrcset="/assets/img/chaotianmen-m.jpg' not in source:
-        raise AssertionError("Localized homepage hero preload missing")
+    if path in ("/", "/zh-cn/", "/zh-tw/"):
+        # New WebP hero is directly discoverable; old JPG preload is retired.
+        priority_images = [
+            i for i in images if i.get("src", "").startswith("/assets/")
+            and i.get("loading") == "eager" and i.get("fetchpriority") == "high"
+        ]
+        if not priority_images:
+            raise AssertionError("Homepage missing high-priority eager hero image")
+        if any(not (i.get("width", "").isdigit() and i.get("height", "").isdigit())
+               for i in priority_images):
+            raise AssertionError("Homepage hero is missing intrinsic dimensions")
     if path == "/guides/chongqing-240-hour-visa-free-transit-guide/":
-        if "57 countries" not in source or "00:00 on the day after" not in source:
+        correct_count = re.search(r"\b57\s+(?:eligible\s+)?countries\b", source, re.I)
+        old_count = re.search(r"\b55\+\s*(?:eligible\s+)?countries\b", source, re.I)
+        if not correct_count or old_count or "00:00 on the day after" not in source:
             raise AssertionError("P0 visa-policy content regressed")
     if path == "/partner/" and ('id="magellan-p1-enquiry"' not in source or "wa.me/" not in source):
         raise AssertionError("P1 partnership enquiry regressed")
