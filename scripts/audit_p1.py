@@ -134,7 +134,12 @@ def main():
 
     if VISA in pages:
         html, parsed = pages[VISA]
-        check("57 countries" in html and "55+ countries" not in html,
+        # Accept both the official wording "57 countries" and the equally
+        # precise "57 eligible countries" used by the updated production page.
+        # Keep rejecting obsolete 55+ counts rather than weakening the policy gate.
+        current_count = re.search(r"\b57\s+(?:eligible\s+)?countries\b", html, re.I)
+        old_count = re.search(r"\b55\+\s*(?:eligible\s+)?countries\b", html, re.I)
+        check(bool(current_count) and not old_count,
               "visa eligible-country count updated")
         check("00:00 on the day after" in html and "from entry processing" not in html,
               "visa stay calculation corrected")
