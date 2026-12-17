@@ -84,6 +84,17 @@ def verify_page(url):
             if not img.get("srcset"):
                 raise AssertionError(f"Hero missing responsive srcset: {img['src']}")
 
+    # Modern Design A WebP assets may reserve image area in CSS. Missing
+    # intrinsic dimensions are reported for CLS follow-up, not silently skipped
+    # and not asserted as a proven layout shift without field/lab evidence.
+    missing_design_dimensions = [
+        img.get("src", "") for img in images
+        if img.get("src", "").startswith(NEW_IMG_PREFIX)
+        and not (img.get("width", "").isdigit() and img.get("height", "").isdigit())
+    ]
+    if missing_design_dimensions:
+        WARNINGS.append((path, len(missing_design_dimensions)))
+
     scripts = [x.group(1) for x in re.finditer(
         r'<script\b[^>]*type=["\']application/ld\+json["\'][^>]*>([\s\S]*?)</script>',
         source, re.I)]
@@ -169,6 +180,14 @@ def main():
     count_heroes = sum(x["heroes"] for x in found)
     print(f"P2 audit: {len(found)}/{len(urls)} URLs OK; {count_imgs} image tags, "
           f"{count_heroes} hero images; {len(ERRORS)} failures")
+    if WARNINGS:
+        count = sum(n for path, n in WARNINGS if isinstance(n, int))
+        print(f"NOTICE: Design A images without explicit width/height: "
+              f"{count} instances across {sum(1 for path,n in WARNINGS if isinstance(n,int))} pages.")
+        print("NOTICE: Verify CSS aspect-ratio/layout reservation and measured CLS "
+              "before classifying these as layout shifts.")
+        for item in WARNINGS[:8]:
+            print("NOTICE", item)
     if ERRORS:
         sys.exit(1)
 
